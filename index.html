@@ -142,6 +142,12 @@ input[type=range]{accent-color:var(--g2)}
   <div class="panel" data-tab="control" id="ctlP">
     <div class="hd"><h2>FM-1 control</h2><span id="ctlState">MIDI off</span></div>
     <p class="muted" id="ctlNote" style="margin:0 0 14px"></p>
+    <div class="chk" id="chk">
+      <div class="ck"><span class="ckl">Sound</span><span class="ckv" id="ckSnd">Not connected</span><i class="ckm"><b id="ckLvl"></b></i><button id="ckSndB">Connect sound</button><select id="ckSel" aria-label="Sound input" hidden></select></div>
+      <div class="ck"><span class="ckl">Buttons</span><span class="ckv" id="ckMid">Not found</span><i class="ckm hide"></i><button id="ckMidB">Look again</button></div>
+      <div class="cklog" id="ckLog" aria-live="polite"><span class="muted">Press a key or button on the FM-1. Everything it sends shows up here.</span></div>
+      <label class="ckf"><input type="checkbox" id="ckFollow"> Start and stop with the FM-1’s play button</label>
+    </div>
     <div class="ctl" id="ctlList"></div>
     <div class="row" style="margin-top:12px"><button id="ctlReset">Use Goldenmint defaults</button></div>
     <h3 class="ctlh">Hands-free</h3>
@@ -412,7 +418,7 @@ const FX=[
 ];
 const FXM=Object.fromEntries(FX.map(o=>[o.k,o]));
 const toSeq=r=>r.map(s=>[...s].map(c=>c==='x'));
-const S={bpm:84,swing:.32,preset:'lofi',seq:toSeq(PRESETS.lofi.r),fx:{},mix:{a:.85,b:.8,d:.75,x:0,m:.8},pitch:0,loop:true,grabBars:1,grabSrc:'live',clock:false,tab:'tape',trSel:0,trPage:'Sample',tracks:null,tape:{bars:4,speed:1,fb:.8,wow:.2,vol:[.9,.9,.9,.9,.9,.9],src:'live',arm:0,mute:[false,false,false,false,false,false],auto:false},ctl:null};
+const S={bpm:84,swing:.32,preset:'lofi',seq:toSeq(PRESETS.lofi.r),fx:{},mix:{a:.85,b:.8,d:.75,x:0,m:.8},pitch:0,loop:true,grabBars:1,grabSrc:'live',clock:false,tab:'tape',trSel:0,trPage:'Sample',tracks:null,tape:{bars:4,speed:1,fb:.8,wow:.2,vol:[.9,.9,.9,.9,.9,.9],src:'live',arm:0,mute:[false,false,false,false,false,false],auto:false},ctl:null,follow:true};
 FX.forEach(o=>S.fx[o.k]=o.d);
 
 let ctx=null;const N={};
@@ -614,7 +620,7 @@ async function connectLive(id){
  try{
   const st=await navigator.mediaDevices.getUserMedia({audio:{deviceId:id?{exact:id}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2}});
   if(N.stream)N.stream.getTracks().forEach(t=>t.stop());if(N.src)N.src.disconnect();
-  N.stream=st;N.src=ctx.createMediaStreamSource(st);N.src.connect(N.liveG);if(N.capL)N.src.connect(N.capL.node);
+  N.stream=st;N.src=ctx.createMediaStreamSource(st);N.src.connect(N.liveG);if(!N.inM){N.inM=ctx.createAnalyser();N.inM.fftSize=512}N.src.connect(N.inM);N.inLabel=st.getAudioTracks()[0]?.label||'';if(N.capL)N.src.connect(N.capL.node);
   const tr=st.getAudioTracks()[0],devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
   const sel=$('inSel');sel.innerHTML='';devs.forEach(d=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||'Input';sel.appendChild(o)});
   sel.value=tr.getSettings().deviceId||'';sel.hidden=devs.length<2;
@@ -624,21 +630,23 @@ async function connectLive(id){
   setIn(e&&e.name==='NotFoundError'?'No input found':'Input blocked',false);$('note').textContent=e&&e.name==='NotFoundError'?'No audio input found. Plug in the FM-1 and try again.':'Input access was blocked. Allow it when asked, or turn it on for this app in Settings.';
  }
 }
-function setIn(t,ok){$('inState').textContent=t;$('connect').classList.toggle('live',ok)}
+function setIn(t,ok){$('inState').textContent=t;$('connect').classList.toggle('live',ok);N.inOk=ok;N.inMsg=t;chkUI()}
 
 /* ---------- midi ---------- */
 async function initMidi(){
  if(!navigator.requestMIDIAccess){$('midiState').textContent='MIDI not available here';ctlUI();return}
+ if(M.acc){M.pick&&M.pick();ctlUI();return}
  try{
-  M.acc=await navigator.requestMIDIAccess();
+  M.acc=await navigator.requestMIDIAccess({sysex:false});
   const pick=()=>{const outs=[...M.acc.outputs.values()];M.ins=[...M.acc.inputs.values()].map(i=>i.name);M.out=outs.find(o=>/fm-?1|m-?vave/i.test(o.name))||outs[0]||null;
    $('midiState').textContent=M.out?'MIDI: '+M.out.name:'MIDI: no device';$('midiState').classList.toggle('live',!!M.out);
-   for(const inp of M.acc.inputs.values())inp.onmidimessage=onMidi};
-  pick();M.acc.onstatechange=pick;
+   for(const inp of M.acc.inputs.values())inp.onmidimessage=onMidi;ctlUI()};
+  M.pick=pick;pick();M.acc.onstatechange=pick;
+  setInterval(()=>{if(M.acc&&M.acc.inputs.size!==(M.ins||[]).length)pick()},3000);
  }catch(e){$('midiState').textContent='MIDI not available here'}
  ctlUI()
 }
-function onMidi(e){const[st,n,v]=e.data,ty=st&0xF0;if(st>=0xF0)return;if(ctlMidi(ty,n,v))return;if(S.tab==='tracks'&&ct().mode==='melodic'){if(ty===0x90&&v>0)noteOn(n);else if(ty===0x80||(ty===0x90&&v===0))noteOff(n);return}if(ty===0x90&&v>0&&n>=36&&n<52)pad(n-36)}
+function onMidi(e){const[st,n,v]=e.data,ty=st&0xF0;if(st===0xF8||st===0xFE)return;midiLog(e.data);if(st===0xFA||st===0xFB||st===0xFC){if(S.follow&&!S.clock){if(st===0xFC){if(playing)stop()}else if(!playing)play()}return}if(st>=0xF0)return;if(!ctx)ensureAudio();if(ctlMidi(ty,n,v))return;if(S.tab==='tracks'&&ct().mode==='melodic'){if(ty===0x90&&v>0)noteOn(n);else if(ty===0x80||(ty===0x90&&v===0))noteOff(n);return}if(ty===0x90&&v>0&&n>=36&&n<52)pad(n-36)}
 function midiSend(msg,t){if(!M.out)return;try{M.out.send(msg,t==null?undefined:performance.now()+(t-ctx.currentTime)*1000)}catch(e){}}
 
 /* ---------- sampler ---------- */
@@ -1259,7 +1267,7 @@ async function detectBpm(){
 }
 
 /* ---------- phone tabs ---------- */
-function showTab(t){S.tab=t;document.body.classList.toggle('ondock',t!=='tape');requestAnimationFrame(dockPlace);document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('show',el.dataset.tab===t));
+function showTab(t){S.tab=t;if(t==='control')requestAnimationFrame(()=>{chkUI();renderLog()});document.body.classList.toggle('ondock',t!=='tape');requestAnimationFrame(dockPlace);document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('show',el.dataset.tab===t));
  document.querySelectorAll('#tabs button[data-t],#moreSheet button').forEach(b=>b.setAttribute('aria-current',b.dataset.t===t));$('moreBtn').classList.toggle('act',SEC.includes(t));save();
  if(matchMedia('(max-width:700px)').matches)window.scrollTo(0,0)}
 const sheet=$('moreSheet'),SEC=['deck','mix','touch','sampler','chop','control'];
@@ -1317,25 +1325,25 @@ addEventListener('resize',()=>requestAnimationFrame(dockPlace));
 const ACTS=[['rec','Record / stop'],['listen','Rec on sound'],['undo','Undo take'],['play','Play / stop'],['t0','Track 1'],['t1','Track 2'],['t2','Track 3'],['t3','Track 4'],['t4','Track 5'],['t5','Track 6'],['next','Next track'],['clear','Clear track']];
 function ctlDefaults(){return{rec:'c20',undo:'c21',play:'c22',listen:'c23',t0:'c24',t1:'c25',t2:'c26',t3:'c27',t4:'c28',t5:'c29',next:'c30',clear:'c31'}}
 const NOTE=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
-function keyName(k){if(!k)return'Not set';const n=+k.slice(1);return k[0]==='c'?'CC '+n:'Key '+NOTE[n%12]+(Math.floor(n/12)-1)}
+function keyName(k){if(!k)return'Not set';const n=+k.slice(1);return k[0]==='c'?'CC '+n:k[0]==='p'?'Program '+(n+1):'Key '+NOTE[n%12]+(Math.floor(n/12)-1)}
 function runAct(a){ensureAudio();
  if(a==='rec')recAction();else if(a==='listen')listen();else if(a==='undo')undoTake();else if(a==='play')$('play').click();
  else if(a==='next')armLane((TS().arm+1)%NL);else if(a==='clear')clearTake();else if(a[0]==='t')armLane(+a.slice(1));
  flashAct(a)}
 function flashAct(a){const b=document.querySelector(`#ctlList [data-row="${a}"]`);if(!b)return;b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),220)}
 function ctlMidi(ty,n,v){
- let key=null;if(ty===0xB0)key='c'+n;else if(ty===0x90&&v>0)key='n'+n;
+ let key=null;if(ty===0xB0)key='c'+n;else if(ty===0x90&&v>0)key='n'+n;else if(ty===0xC0)key='p'+n;
  if(M.learn){if(!key)return true;const m=S.ctl;for(const a in m)if(m[a]===key)m[a]=null;m[M.learn]=key;M.learn=null;save();ctlUI();return true}
  if(!key)return false;
  const a=Object.keys(S.ctl).find(x=>S.ctl[x]===key);if(!a)return false;
  if(ty===0xB0&&v===0)return true;
  runAct(a);return true}
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-function ctlUI(){
+function ctlUI(){chkUI();
  const has=!!navigator.requestMIDIAccess,dev=M.ins&&M.ins.length?M.ins.join(', '):'';
  $('ctlState').textContent=!has?'MIDI not available':dev?'Listening to '+dev:'No MIDI device yet';
  $('ctlState').classList.toggle('live',!!dev);
- $('ctlNote').textContent=!has?(IOS?'Safari on iPhone has no MIDI, so the FM-1’s buttons can’t reach this page there. Its sound still comes in, so One take each below works hands-free. For button control, open this page on a computer or Android phone in Chrome, with the FM-1 plugged in.':'This browser has no MIDI. Chrome or Edge on a computer, or Chrome on Android, can take the FM-1’s buttons.')
+ $('ctlNote').textContent=!has?(IOS?'Safari on iPhone can’t hear the FM-1’s buttons. Open this page in MIDIWeb Browser, a free app on the App Store, and they will come through. Address: zenocyde.github.io/goldenmint. Here in Safari the FM-1’s sound still works, and One take each below records hands-free.':'This browser has no MIDI. Chrome or Edge on a computer, or Chrome on Android, can take the FM-1’s buttons.')
   :'Goldenmint sends the controls listed here. To use any other FM-1 key or knob, press Learn, then press it.';
  $('ctlList').innerHTML=ACTS.map(([a,l])=>`<div class="cr" data-row="${a}"><span>${l}</span><code>${keyName(S.ctl[a])}</code><button data-learn="${a}" class="${M.learn===a?'on':''}" ${has?'':'disabled'}>${M.learn===a?'Press it on the FM-1':'Learn'}</button><button data-try="${a}" aria-label="Try ${l}">Try</button></div>`).join('');
 }
@@ -1348,10 +1356,36 @@ addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)retur
  const k=e.key.toLowerCase();
  if(k==='r')runAct('rec');else if(k==='l')runAct('listen');else if(k==='z')runAct('undo');else if(k>='1'&&k<='6')runAct('t'+(+k-1));else return;e.preventDefault()});
 
+
+/* ---------- connection check ---------- */
+const MLOG=[];
+function midiName(d){const[st,n,v]=d,ty=st&0xF0,ch=(st&15)+1;
+ if(st===0xFA)return'Play (start)';if(st===0xFB)return'Play (continue)';if(st===0xFC)return'Stop';if(st>=0xF0)return'System '+st.toString(16).toUpperCase();
+ if(ty===0x90&&v>0)return`Key ${NOTE[n%12]}${Math.floor(n/12)-1} down`;if(ty===0x80||ty===0x90)return`Key ${NOTE[n%12]}${Math.floor(n/12)-1} up`;
+ if(ty===0xB0)return`CC ${n} = ${v}`;if(ty===0xC0)return`Program ${n+1}`;if(ty===0xE0)return'Pitch bend';if(ty===0xD0||ty===0xA0)return'Pressure';return'Message '+st.toString(16)}
+function midiLog(d){const t=midiName(d);if((d[0]&0xF0)===0xB0&&MLOG[0]&&MLOG[0].c===d[1]){MLOG[0].t=t;MLOG[0].k++}else{MLOG.unshift({t,c:(d[0]&0xF0)===0xB0?d[1]:-1,k:1});if(MLOG.length>8)MLOG.pop()}
+ M.seen=true;if(S.tab==='control'){renderLog();chkUI()}}
+function renderLog(){if(MLOG.length)$('ckLog').innerHTML=MLOG.map((m,i)=>`<span class="${i?'':'new'}">${m.t}${m.k>1?' <i>×'+m.k+'</i>':''}</span>`).join('')}
+function chkUI(){
+ if(!$('ckSnd'))return;
+ const ok=!!N.inOk;$('ckSnd').textContent=ok?(N.inLabel||N.inMsg||'Connected'):(!navigator.mediaDevices?.getUserMedia?'This browser doesn’t pass sound in':(N.inMsg&&N.inMsg!=='FM-1 live'?N.inMsg:'Not connected'));
+ $('ckSnd').classList.toggle('live',ok);$('ckSndB').textContent=ok?'Reconnect':'Connect sound';
+ const has=!!navigator.requestMIDIAccess,ins=M.ins||[];
+ $('ckMid').textContent=!has?'No MIDI in this browser':ins.length?ins.join(', ')+(M.seen?'':', nothing received yet'):'No MIDI device found';
+ $('ckMid').classList.toggle('live',ins.length>0);$('ckMidB').disabled=!has;
+ $('ckFollow').checked=!!S.follow;
+ const hs=$('inSel'),cs=$('ckSel');cs.hidden=hs.hidden;if(!hs.hidden){cs.innerHTML=hs.innerHTML;cs.value=hs.value}
+}
+$('ckSndB').onclick=()=>{connectLive($('inSel').hidden?undefined:$('inSel').value)};
+$('ckMidB').onclick=()=>{initMidi()};
+$('ckSel').onchange=e=>{$('inSel').value=e.target.value;connectLive(e.target.value)};
+$('ckFollow').onchange=e=>{S.follow=e.target.checked;save()};
+(function inLvl(){if(S.tab==='control'&&N.inM){const a=new Float32Array(N.inM.fftSize);N.inM.getFloatTimeDomainData(a);let m=0;for(const x of a)m=Math.max(m,Math.abs(x));$('ckLvl').style.width=Math.min(100,Math.sqrt(m)*110)+'%';$('ckLvl').classList.toggle('hot',m>.9)}requestAnimationFrame(inLvl)})();
+
 /* ---------- boot ---------- */
 function start(d){
  try{merge(JSON.parse(localStorage.getItem('gmdeck.v1')||'null'))}catch(e){}
- merge(d);fixTape();render();edInfo();initTT();showTab(document.querySelector(`[data-tab="${S.tab}"]`)?S.tab:'tape');autoUI();ctlUI();requestAnimationFrame(frame);
+ merge(d);fixTape();render();edInfo();initTT();showTab(document.querySelector(`[data-tab="${S.tab}"]`)?S.tab:'tape');autoUI();ctlUI();chkUI();initMidi();requestAnimationFrame(frame);
  window.claude?.hot?.snapshot?.(()=>S);
  window.claude?.use?.('downloads')?.then(x=>{DL=x}).catch(()=>{});
 }
@@ -1484,6 +1518,23 @@ body.ondock .dock{display:grid}
  .cr{grid-template-columns:minmax(0,1fr) auto auto;padding-left:10px}.cr code{grid-column:1;grid-row:2;justify-self:start;margin-top:-2px}
  .cr span{grid-column:1}.cr button[data-learn]{grid-column:2;grid-row:1/3}.cr button[data-try]{grid-column:3;grid-row:1/3}
 }
+
+/* connection check */
+.chk{display:grid;gap:8px;margin:0 0 16px;padding:12px;border-radius:14px;background:var(--s0);border:1px solid var(--hair)}
+.ck{display:grid;grid-template-columns:72px minmax(0,1fr) 90px auto;gap:10px;align-items:center}
+.ckl{font:600 13px Outfit,sans-serif;color:var(--g1);letter-spacing:.04em;text-transform:uppercase}
+.ckv{font-size:14px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ckv.live{color:var(--m1)}
+.ckm{height:6px;border-radius:3px;background:var(--s3);overflow:hidden}.ckm.hide{visibility:hidden}
+.ckm b{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--m2),var(--m1));transition:width .05s}.ckm b.hot{background:var(--g1)}
+.ck button{min-height:40px;font-size:13px;padding:0 12px}
+.cklog{display:flex;flex-wrap:wrap;gap:6px;min-height:40px;align-items:center;padding:8px;border-radius:10px;background:var(--s3);font:500 13px Outfit,sans-serif}
+.cklog span{padding:5px 9px;border-radius:8px;background:var(--s0);color:var(--dim)}.cklog span.new{color:var(--m1);box-shadow:inset 0 0 0 1px rgba(116,217,192,.45)}
+.cklog span.muted{background:none;padding:0}.cklog i{font-style:normal;color:var(--g1)}
+.ckf{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--dim);min-height:40px;cursor:pointer}.ckf input{width:20px;height:20px;accent-color:var(--g1)}
+#ckSel{grid-column:2/-1;min-height:40px;font-size:14px}
+#inState{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+@media(max-width:700px){.bar1 h1{flex-shrink:0}.bar1 h1 small{display:none}#connect{flex:0 1 auto;min-width:0;overflow:hidden}#power{flex-shrink:0}}
+@media(max-width:700px){.ck{grid-template-columns:64px minmax(0,1fr) auto}.ck .ckm{grid-column:1/-1;grid-row:2}#ckSel{grid-column:1/-1;grid-row:3}#inSel{display:none!important}}
 </style>
 </body>
 </html>
