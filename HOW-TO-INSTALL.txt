@@ -1,0 +1,24 @@
+Goldenmint Deck: install on your iPhone
+
+1. Put it online (free, one time)
+   - Go to github.com and sign in, or create a free account.
+   - Click New repository. Name it goldenmint, set it to Public, and click Create repository.
+   - Click "uploading an existing file". Drag in every file from this folder (not the folder itself),
+     including .nojekyll if your computer shows it. Click Commit changes.
+   - Open Settings, then Pages. Under Build and deployment, set Source to "Deploy from a branch",
+     Branch to main and folder to / (root). Click Save.
+   - After about a minute the page shows your link: https://YOUR-USERNAME.github.io/goldenmint/
+
+2. Add it to the iPhone
+   - Open that link in Safari.
+   - Tap Share, then Add to Home Screen. Keep "Open as Web App" on, and tap Add.
+   - Open Goldenmint from its new icon. Tap Start audio, then Connect FM-1, and allow access.
+
+3. Connect the FM-1
+   - Use Apple's Lightning to USB 3 Camera Adapter, with a USB-A to USB-C cable to the FM-1.
+   - Plug a charger into the adapter's Lightning port if the iPhone says the accessory needs too much power.
+
+Updating: when the app changes, upload the new files to the same repository (replace the old ones).
+The app picks up the update the next time it opens while online.
+
+Your saved audio (tape takes, slots, tracks) stays on the phone and is never uploaded.
