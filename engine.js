@@ -1,28 +1,30 @@
 /* Goldenmint Deck audio engine.
- * Three cores: the tape (four looping tracks), the spinner (scratchable record) and a capture ring.
+ * Three cores: the tape (six looping tracks), the spinner (scratchable record) and a capture ring.
  * In browsers with AudioWorklet each core runs on the audio thread. Elsewhere the page runs the same
  * cores inside a ScriptProcessor, so there is one copy of the sound code. */
 const GM = {};
 const BINS = 512;
+const TNL = 6;
+const TLN = Array.from({ length: TNL }, (_, k) => k);
 
 GM.Tape = class {
   constructor(post, sr) {
     this.post = post; this.sr = sr;
     this.len = 0; this.L = []; this.R = []; this.pos = 0; this.rate = 0; this.target = 0; this.slew = .0008;
     this.run = false; this.rec = false; this.resetAt = -1; this.comp = 0; this.wowPh = 0; this.undo = null; this.blk = 0;
-    this.P = { speed: 1, fb: .8, wow: .2, vol: [.9, .9, .9, .9], mute: [false, false, false, false], arm: 0, live: true };
-    this.pk = [0, 1, 2, 3].map(() => new Float32Array(BINS)); this.dirty = [1, 1, 1, 1];
+    this.P = { speed: 1, fb: .8, wow: .2, vol: TLN.map(() => .9), mute: TLN.map(() => false), arm: 0, live: true };
+    this.pk = TLN.map(() => new Float32Array(BINS)); this.dirty = TLN.map(() => 1);
   }
   peaks(k) { const L = this.L[k], n = L.length, pk = this.pk[k]; pk.fill(0); for (let i = 0; i < n; i += 4) { const v = Math.abs(L[i]), b = (i * BINS / n) | 0; if (v > pk[b]) pk[b] = v } this.dirty[k] = 1 }
   msg(d) {
     if (d.alloc) {
       const n = d.alloc;
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < TNL; k++) {
         const l = new Float32Array(n), r = new Float32Array(n);
         if (this.L[k]) { l.set(this.L[k].subarray(0, Math.min(n, this.L[k].length))); r.set(this.R[k].subarray(0, Math.min(n, this.R[k].length))) }
         this.L[k] = l; this.R[k] = r;
       }
-      this.len = n; this.pos %= n; for (let k = 0; k < 4; k++) this.peaks(k);
+      this.len = n; this.pos %= n; for (let k = 0; k < TNL; k++) this.peaks(k);
     }
     if (d.set) Object.assign(this, d.set);
     if (d.P) Object.assign(this.P, d.P);
@@ -30,10 +32,10 @@ GM.Tape = class {
     if (d.undo && this.undo) { const u = this.undo; this.L[u.k].set(u.L.subarray(0, this.len)); this.R[u.k].set(u.R.subarray(0, this.len)); this.peaks(u.k); this.undo = null }
     if (d.clear != null && this.len) { const k = d.clear; this.undo = { k, L: this.L[k].slice(), R: this.R[k].slice() }; this.L[k].fill(0); this.R[k].fill(0); this.peaks(k) }
     if (d.load && this.len) {
-      d.load.forEach((ln, k) => { if (!ln) return; this.L[k].fill(0); this.R[k].fill(0); this.L[k].set(ln.L.subarray(0, Math.min(this.len, ln.L.length))); this.R[k].set(ln.R.subarray(0, Math.min(this.len, ln.R.length))); this.peaks(k) });
+      d.load.forEach((ln, k) => { if (!ln || k >= TNL) return; this.L[k].fill(0); this.R[k].fill(0); this.L[k].set(ln.L.subarray(0, Math.min(this.len, ln.L.length))); this.R[k].set(ln.R.subarray(0, Math.min(this.len, ln.R.length))); this.peaks(k) });
     }
     if (d.dump) {
-      const lanes = [0, 1, 2, 3].map(k => { const L = this.L[k]; if (!L) return null; let any = false; for (let i = 0; i < L.length; i += 64) if (L[i] !== 0) { any = true; break } return any ? { L: L.slice(), R: this.R[k].slice() } : null });
+      const lanes = TLN.map(k => { const L = this.L[k]; if (!L) return null; let any = false; for (let i = 0; i < L.length; i += 64) if (L[i] !== 0) { any = true; break } return any ? { L: L.slice(), R: this.R[k].slice() } : null });
       this.post({ dump: { len: this.len, lanes } });
     }
   }
@@ -46,7 +48,7 @@ GM.Tape = class {
       this.rate += (this.target - this.rate) * this.slew;
       this.wowPh += .000085; const wob = 1 + P.wow * (.011 * Math.sin(this.wowPh) + .004 * Math.sin(this.wowPh * 7.3));
       const p = this.pos, i0 = p | 0, f = p - i0, i1 = i0 + 1 < n ? i0 + 1 : 0; let sl = 0, sr2 = 0;
-      for (let k = 0; k < 4; k++) { if (P.mute[k]) continue; const v = P.vol[k], L = this.L[k], R = this.R[k]; sl += (L[i0] + (L[i1] - L[i0]) * f) * v; sr2 += (R[i0] + (R[i1] - R[i0]) * f) * v }
+      for (let k = 0; k < TNL; k++) { if (P.mute[k]) continue; const v = P.vol[k] ?? .9, L = this.L[k], R = this.R[k]; sl += (L[i0] + (L[i1] - L[i0]) * f) * v; sr2 += (R[i0] + (R[i1] - R[i0]) * f) * v }
       const fade = Math.min(1, Math.abs(this.rate) * 3); oL[i] = sl * fade; if (oR !== oL) oR[i] = sr2 * fade;
       if (rec && this.rate > .5 && iL) {
         const wi = (i0 - lc + n) % n, x = this.L[a][wi] * fb + iL[i]; this.L[a][wi] = x; this.R[a][wi] = this.R[a][wi] * fb + (iR ? iR[i] : iL[i]);
@@ -57,7 +59,7 @@ GM.Tape = class {
     if (rec) this.dirty[a] = 1;
     if (++this.blk % 6 === 0) {
       const m = { st: { pos: this.pos, rate: this.rate, len: n } }, d = [];
-      for (let k = 0; k < 4; k++) if (this.dirty[k]) { d.push([k, this.pk[k].slice()]); this.dirty[k] = 0 }
+      for (let k = 0; k < TNL; k++) if (this.dirty[k]) { d.push([k, this.pk[k].slice()]); this.dirty[k] = 0 }
       if (d.length) m.pk = d; this.post(m);
     }
   }
