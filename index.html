@@ -147,7 +147,7 @@ input[type=range]{accent-color:var(--g2)}
 <section class="wrap zone">
   <div class="panel" data-tab="control" id="ctlP">
     <div class="hd"><h2>FM-1 control</h2><span id="ctlState">MIDI off</span></div>
-<div class="seg" data-seg="fm"><button data-p="conn">Connection</button><button data-p="btns">Buttons</button><button data-p="free">Hands-free</button></div>
+<div class="seg" data-seg="fm"><button data-p="conn">Connect</button><button data-p="wl">Wireless</button><button data-p="btns">Buttons</button><button data-p="free">Hands-free</button></div>
     <div class="pgs grow">
       <div class="pg" data-of="fm" data-p="conn"><p class="muted" id="ctlNote"></p><div class="chk" id="chk">
       <div class="ck"><span class="ckl">Sound</span><span class="ckv" id="ckSnd">Not connected</span><i class="ckm"><b id="ckLvl"></b></i><button id="ckSndB">Connect sound</button><select id="ckSel" aria-label="Sound input" hidden></select></div>
@@ -155,6 +155,12 @@ input[type=range]{accent-color:var(--g2)}
       <div class="cklog" id="ckLog" aria-live="polite"><span class="muted">Press a key or button on the FM-1. Everything it sends shows up here.</span></div>
       <label class="ckf"><input type="checkbox" id="ckFollow"> Start and stop with the FM-1’s play button</label>
     </div></div>
+<div class="pg" data-of="fm" data-p="wl"><div class="wlm"><button id="wlCable" aria-pressed="true">Cable</button><button id="wlOn" aria-pressed="false">Wireless</button></div>
+        <ol class="wls"><li><b>Buttons over Bluetooth.</b> Turn on the FM-1. The first time, connect it from MIDIWeb Browser’s Bluetooth MIDI devices. After that iOS reconnects it by itself and it shows up here.</li><li><b>Sound through the phone’s mic.</b> Set the phone near the FM-1’s speaker. Tap Wireless and allow the mic.</li></ol>
+        <div class="wlg"><label class="wlr"><span>Mic boost</span><input id="wlBoost" type="range" min="1" max="8" step=".5" aria-label="Mic boost"><b id="wlBoostV"></b></label>
+        <label class="wlr"><span>Room noise gate</span><select id="wlGate" aria-label="Room noise gate"><option value="off">Off</option><option value="light">Light</option><option value="norm">Normal</option><option value="strong">Strong</option></select><i class="ckm"><b id="wlLvl"></b></i></label>
+        <label class="ckf"><input type="checkbox" id="wlAec"> Keep the app’s own playback out of the mic</label>
+        <label class="ckf"><input type="checkbox" id="wlHear"> Play the FM-1 through the phone too (headphones only)</label></div></div>
       <div class="pg" data-of="fm" data-p="btns"><div class="ctl" id="ctlList"></div><div class="row"><button id="ctlReset">Use Goldenmint defaults</button></div></div>
       <div class="pg" data-of="fm" data-p="free"><button id="cAuto" aria-pressed="false">One take each</button><p class="muted">With One take each on, Rec listens for the FM-1. Your first note starts a take on the armed track, the take stops after one pass of the loop, and the next empty track is armed and listening. Play, pause, play again, and the loop builds track by track without touching the phone.</p><p class="muted">On a computer keyboard: R records or stops, L listens, 1 to 6 pick a track, Z undoes.</p></div>
     </div>
@@ -412,7 +418,7 @@ const FX=[
 ];
 const FXM=Object.fromEntries(FX.map(o=>[o.k,o]));
 const toSeq=r=>r.map(s=>[...s].map(c=>c==='x'));
-const S={bpm:84,swing:.32,preset:'lofi',seq:toSeq(PRESETS.lofi.r),fx:{},mix:{a:.85,b:.8,d:.75,x:0,m:.8},pitch:0,loop:true,grabBars:1,grabSrc:'live',clock:false,tab:'tape',trSel:0,trPage:'Sample',tracks:null,tape:{bars:4,speed:1,fb:.8,wow:.2,vol:[.9,.9,.9,.9,.9,.9],src:'live',arm:0,mute:[false,false,false,false,false,false],auto:false},ctl:null,follow:true};
+const S={bpm:84,swing:.32,preset:'lofi',seq:toSeq(PRESETS.lofi.r),fx:{},mix:{a:.85,b:.8,d:.75,x:0,m:.8},pitch:0,loop:true,grabBars:1,grabSrc:'live',clock:false,tab:'tape',trSel:0,trPage:'Sample',tracks:null,tape:{bars:4,speed:1,fb:.8,wow:.2,vol:[.9,.9,.9,.9,.9,.9],src:'live',arm:0,mute:[false,false,false,false,false,false],auto:false},ctl:null,follow:true,wl:{on:false,boost:3,gate:'norm',hear:false,aec:true}};
 FX.forEach(o=>S.fx[o.k]=o.d);
 
 let ctx=null;const N={};
@@ -424,7 +430,7 @@ let DL=null,saveT=0,lastLevel=0;
 
 /* ---------- state ---------- */
 function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem('gmdeck.v1',JSON.stringify(S))}catch(e){}},250)}
-function merge(d){if(!d||typeof d!=='object')return;for(const k of Object.keys(S)){if(d[k]===undefined)continue;if(k==='fx'||k==='mix')Object.assign(S[k],d[k]);else S[k]=d[k]}}
+function merge(d){if(!d||typeof d!=='object')return;for(const k of Object.keys(S)){if(d[k]===undefined)continue;if(k==='fx'||k==='mix'||k==='wl')Object.assign(S[k],d[k]);else S[k]=d[k]}}
 
 /* ---------- ui build ---------- */
 function knobHTML(o){return `<div class="kb"><div class="knob" id="k-${o.k}" data-k="${o.k}" tabindex="0" role="slider" aria-label="${o.l}" aria-valuemin="${o.min}" aria-valuemax="${o.max}"><svg viewBox="0 0 60 60"><circle class="tr" cx="30" cy="30" r="26" pathLength="100"/><circle class="arc" cx="30" cy="30" r="26" pathLength="100"/><circle cx="30" cy="30" r="19" fill="url(#gk)"/><circle cx="30" cy="30" r="19" fill="none" stroke="#72dcc2" stroke-opacity=".55" stroke-width="1.5"/><line class="ptr" x1="30" y1="29" x2="30" y2="15"/></svg></div><b>${o.l}</b><span id="kv-${o.k}"></span></div>`}
@@ -479,7 +485,7 @@ async function engines(){
  N.deckE.node.connect(N.deckG);dsend({buf:1});dsend({set:{loop:S.loop}});deckTarget();
  const takes={},capOn=m=>{if(m.take&&takes[m.take.id]){takes[m.take.id](m.take);delete takes[m.take.id]}};
  N.capL=eng('cap',capOn);N.capM=eng('cap',capOn);N.capL.takes=N.capM.takes=takes;
- N.capL.node.connect(N.mute);N.capM.node.connect(N.mute);N.lim.connect(N.capM.node);if(N.src)N.src.connect(N.capL.node);
+ N.capL.node.connect(N.mute);N.capM.node.connect(N.mute);N.lim.connect(N.capM.node);N.inBus.connect(N.capL.node);
  N.tapeE=eng('tape',onTape);N.tsIn.connect(N.tapeE.node);N.tapeE.node.connect(N.tapeG);
  tapeAlloc();tapeP();
  $('engState')&&($('engState').textContent=WK?'Audio thread':'Main thread');
@@ -489,7 +495,8 @@ function build(){
  const c=ctx,g=v=>{const n=c.createGain();n.gain.value=v;return n};
  N.mute=g(0);N.mute.connect(c.destination);
  N.liveG=g(S.mix.a);N.xA=g(1);N.deckG=g(S.mix.b);N.xB=g(1);N.drums=g(S.mix.d);N.pre=g(1);
- N.liveG.connect(N.xA).connect(N.pre);
+ N.inBus=g(1);N.inBus.connect(N.liveG);N.mon=g(1);N.liveG.connect(N.mon).connect(N.xA).connect(N.pre);
+ wlBuild(g);
  N.deckG.connect(N.xB).connect(N.pre);
  N.drums.connect(N.pre);
  N.drive=c.createWaveShaper();N.driveOut=g(1);N.crush=c.createWaveShaper();
@@ -612,14 +619,19 @@ async function connectLive(id){
  if(!navigator.mediaDevices?.getUserMedia){setIn('Audio input not available here',false);return}
  try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
  try{
-  const st=await navigator.mediaDevices.getUserMedia({audio:{deviceId:id?{exact:id}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:2}});
+  const W=S.wl.on,st=await navigator.mediaDevices.getUserMedia({audio:{deviceId:id?{exact:id}:undefined,echoCancellation:W&&S.wl.aec,noiseSuppression:false,autoGainControl:false,channelCount:W?1:2}});
   if(N.stream)N.stream.getTracks().forEach(t=>t.stop());if(N.src)N.src.disconnect();
-  N.stream=st;N.src=ctx.createMediaStreamSource(st);N.src.connect(N.liveG);if(!N.inM){N.inM=ctx.createAnalyser();N.inM.fftSize=512}N.src.connect(N.inM);N.inLabel=st.getAudioTracks()[0]?.label||'';if(N.capL)N.src.connect(N.capL.node);
+  N.stream=st;N.src=ctx.createMediaStreamSource(st);if(!N.inM){N.inM=ctx.createAnalyser();N.inM.fftSize=512;N.inBus.connect(N.inM)}N.inLabel=st.getAudioTracks()[0]?.label||'';wlRoute();
   const tr=st.getAudioTracks()[0],devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
   const sel=$('inSel');sel.innerHTML='';devs.forEach(d=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||'Input';sel.appendChild(o)});
   sel.value=tr.getSettings().deviceId||'';sel.hidden=devs.length<2;
-  if(!id){const fm=devs.find(d=>/fm-?1|m-?vave/i.test(d.label));if(fm&&fm.deviceId!==tr.getSettings().deviceId)return connectLive(fm.deviceId)}
-  setIn(/fm-?1|m-?vave/i.test(tr.label)?'FM-1 live':'Live: '+tr.label,true);
+  const isFM=l=>/fm-?1|m-?vave/i.test(l||''),fm=devs.find(d=>isFM(d.label));
+  if(!id&&!S.wl.on&&fm&&fm.deviceId!==tr.getSettings().deviceId)return connectLive(fm.deviceId);
+  if(!id&&!S.wl.on&&!N.cableChosen&&!isFM(tr.label)&&!fm){S.wl.on=true;save();wlUI();$('note').textContent='No FM-1 cable sound found, so Wireless mode is on: the phone’s mic listens to the FM-1’s speaker.';return connectLive()}
+  if(S.wl.on&&id==null&&fm){const mic=devs.find(d=>!isFM(d.label));if(mic&&mic.deviceId!==tr.getSettings().deviceId)return connectLive(mic.deviceId)}
+  N.inIsFM=isFM(tr.label);wlMon();
+  setIn(S.wl.on?'Wireless':isFM(tr.label)?'FM-1 live':'Live: '+tr.label,true);
+  if(!S.wl.on&&!isFM(tr.label)&&!fm)$('note').textContent='No FM-1 sound on a cable yet, so this is the phone’s mic with no room-noise handling. Plug the FM-1 in, or switch to Wireless.';
  }catch(e){
   setIn(e&&e.name==='NotFoundError'?'No input found':'Input blocked',false);$('note').textContent=e&&e.name==='NotFoundError'?'No audio input found. Plug in the FM-1 and try again.':'Input access was blocked. Allow it when asked, or turn it on for this app in Settings.';
  }
@@ -1442,10 +1454,36 @@ function safeEdges(){
 }
 safeEdges();addEventListener('resize',safeEdges);addEventListener('orientationchange',()=>setTimeout(()=>{safeEdges();refit()},300));
 
+
+/* ---------- wireless mode: Bluetooth MIDI for buttons, phone mic for sound ---------- */
+const GATES={off:0,light:.012,norm:.025,strong:.05};
+function wlBuild(g){const c=ctx;N.wHP=c.createBiquadFilter();N.wHP.type='highpass';N.wHP.frequency.value=90;
+ N.wComp=c.createDynamicsCompressor();N.wComp.threshold.value=-30;N.wComp.ratio.value=3;N.wComp.attack.value=.005;N.wComp.release.value=.2;
+ N.wBoost=g(S.wl.boost);N.wAn=c.createAnalyser();N.wAn.fftSize=512;N.wGate=g(1);
+ N.wHP.connect(N.wComp).connect(N.wBoost);N.wBoost.connect(N.wAn);N.wBoost.connect(N.wGate);N.wGate.connect(N.inBus);wlMon()}
+function wlRoute(){if(!N.src||!N.inBus)return;try{N.src.disconnect()}catch(e){}N.src.connect(S.wl.on?N.wHP:N.inBus);wlMon()}
+function wlMon(){if(!N.mon)return;const mic=S.wl.on||(N.src&&!N.inIsFM);N.mon.gain.setTargetAtTime(mic&&!S.wl.hear?0:1,ctx.currentTime,.02)}
+let gateOpen=true,gateT=0;
+(function gate(){requestAnimationFrame(gate);if(!ctx||!N.wAn||!S.wl.on||!N.src)return;
+ const th=GATES[S.wl.gate]||0,a=new Float32Array(N.wAn.fftSize);N.wAn.getFloatTimeDomainData(a);let m=0;for(const x of a)m=Math.max(m,Math.abs(x));
+ if(S.tab==='control'&&$('wlLvl')){$('wlLvl').style.width=Math.min(100,Math.sqrt(m)*110)+'%';$('wlLvl').classList.toggle('open',m>=th)}
+ const now=performance.now();if(!th||m>=th){gateT=now;if(!gateOpen){gateOpen=true;N.wGate.gain.setTargetAtTime(1,ctx.currentTime,.004)}}
+ else if(gateOpen&&now-gateT>180){gateOpen=false;N.wGate.gain.setTargetAtTime(0,ctx.currentTime,.06)}})();
+function wlUI(){const on=S.wl.on;$('wlOn').setAttribute('aria-pressed',on);$('wlCable').setAttribute('aria-pressed',!on);
+ $('wlBoost').value=S.wl.boost;$('wlBoostV').textContent='×'+S.wl.boost;$('wlGate').value=S.wl.gate;$('wlAec').checked=S.wl.aec;$('wlHear').checked=S.wl.hear;
+ document.body.classList.toggle('wireless',on);if(N.wBoost)N.wBoost.gain.setTargetAtTime(S.wl.boost,ctx.currentTime,.03);wlMon();refit()}
+function setWireless(on){S.wl.on=on;N.cableChosen=!on;save();wlUI();ensureAudio();initMidi();if(N.src||on)connectLive();
+ $('note').textContent=on?'Wireless mode: FM-1 buttons over Bluetooth, sound through the phone’s mic.':'Cable mode: plug the FM-1 in for sound and buttons.'}
+$('wlOn').onclick=()=>setWireless(true);$('wlCable').onclick=()=>setWireless(false);
+$('wlBoost').oninput=e=>{S.wl.boost=+e.target.value;wlUI();save()};
+$('wlGate').onchange=e=>{S.wl.gate=e.target.value;save()};
+$('wlAec').onchange=e=>{S.wl.aec=e.target.checked;save();if(S.wl.on&&N.src)connectLive()};
+$('wlHear').onchange=e=>{S.wl.hear=e.target.checked;save();wlMon()};
+
 /* ---------- boot ---------- */
 function start(d){
  try{merge(JSON.parse(localStorage.getItem('gmdeck.v1')||'null'))}catch(e){}
- merge(d);fixTape();render();edInfo();initTT();showTab(document.querySelector(`[data-tab="${S.tab}"]`)?S.tab:'tape');autoUI();ctlUI();chkUI();initMidi();Object.keys(SEGD).forEach(g=>segShow(g,(S.pg&&S.pg[g])||SEGD[g]));selSlot(S.slotSel|0);refit();requestAnimationFrame(frame);
+ merge(d);fixTape();render();edInfo();initTT();showTab(document.querySelector(`[data-tab="${S.tab}"]`)?S.tab:'tape');autoUI();ctlUI();chkUI();wlUI();initMidi();Object.keys(SEGD).forEach(g=>segShow(g,(S.pg&&S.pg[g])||SEGD[g]));selSlot(S.slotSel|0);refit();requestAnimationFrame(frame);
  window.claude?.hot?.snapshot?.(()=>S);
  window.claude?.use?.('downloads')?.then(x=>{DL=x}).catch(()=>{});
 }
@@ -1797,6 +1835,18 @@ body.tcompact #tabs .sec{display:none}body.tcompact #tabs .more{display:flex}
  #connect{flex:0 1 auto;max-width:150px}
  body:not(.ondock) #stage{padding-bottom:max(4px,var(--sb))}
 }
+
+/* wireless mode */
+.wlm{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.wlm button{justify-content:center}.wlm button[aria-pressed=true]{color:var(--g1);border-color:rgba(212,171,76,.55);background:rgba(212,171,76,.08)}
+.wls{margin:0;padding-left:20px;display:grid;gap:4px;font-size:13.5px;line-height:1.4;color:var(--dim)}.wls b{color:var(--tx,#ece6d6);font-weight:500}
+.wlg{display:grid;gap:4px;padding:8px 10px;border-radius:14px;background:var(--s0);border:1px solid var(--hair)}
+.wlr{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px;color:var(--dim);min-height:40px}
+.wlr input[type=range]{width:100%}.wlr b{color:var(--m1);font-weight:500;min-width:34px;text-align:right}
+.wlr select{min-height:36px}.wlr .ckm{width:70px}#wlLvl{display:block;height:100%;width:0;background:#4a4a4a}#wlLvl.open{background:var(--m1)}
+@media (max-width:420px){.seg[data-seg=fm] button{font-size:13px;padding:0 2px}}
+.wlr select{max-width:220px}
+@media (max-height:520px) and (orientation:landscape){.wls{display:none}.wlr{min-height:34px}}
 </style>
 </body>
 </html>
