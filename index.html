@@ -16,6 +16,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+:root{--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px)}
+#safeProbe{position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
 :root{color-scheme:dark;--bg:#121212;--pan:#1a1a1a;--pan2:#202020;--line:#2c2c2c;--ink:#ece6d6;--dim:#9b9384;--g1:#f4d98f;--g2:#d6ad4f;--g3:#9c7628;--m1:#aef2df;--m2:#72dcc2;--m3:#2f9c82}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip}
@@ -123,6 +125,7 @@ input[type=range]{accent-color:var(--g2)}
 #tRec.on{background:linear-gradient(180deg,var(--g1),var(--g2));color:#1b1407}
 </style>
 
+<div id="safeProbe"></div>
 <div id="stage">
 <section class="wrap zone">
   <div class="panel" data-tab="tape" id="tapeP">
@@ -351,9 +354,9 @@ input.v{writing-mode:vertical-lr;direction:rtl;height:160px;width:30px}
 <style>
 #ed{width:100%;height:170px;display:block;border-radius:12px;touch-action:none;cursor:crosshair;background:#0d0d0d}
 @media(max-width:700px){
-.tabs{position:fixed;top:auto;left:0;right:0;bottom:0;border-bottom:0;border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+.tabs{position:fixed;top:auto;left:0;right:0;bottom:0;border-bottom:0;border-top:1px solid var(--line);padding:6px 6px calc(6px + var(--sb))}
 .tabs button{min-width:58px;min-height:48px;padding:0 8px;font-size:13px;justify-content:center}
-body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+body{padding-bottom:calc(76px + var(--sb))}
 [data-tab].show{margin-top:12px}
 .top h1{font-size:22px}.top .wrap{gap:6px;padding-block:8px}.top h1 small{display:none}.chip{font-size:13px;padding:4px 10px}.top button,.top select,.top input[type=number]{min-height:40px}
 .top .tp{flex-wrap:nowrap;overflow-x:auto}.tp>*{flex:none}#midiState{display:none}
@@ -723,15 +726,18 @@ function drawXY(){
  XY.trail.forEach((p,i)=>{x.beginPath();x.arc(p.x*w,(1-p.y)*h,w*.02*p.a+2,0,7);x.fillStyle=i%2?`rgba(114,220,194,${p.a*.5})`:`rgba(244,217,143,${p.a*.5})`;x.fill()});
  if(XY.on){const cx=XY.x*w,cy=(1-XY.y)*h;x.beginPath();x.arc(cx,cy,w*.05,0,7);x.fillStyle='rgba(114,220,194,.85)';x.fill();x.lineWidth=w*.012;x.strokeStyle='#d6ad4f';x.stroke()}
 }
+let frameErr=0;
 function frame(now){
- if(ctx){
+ requestAnimationFrame(frame);
+ const run=f=>{try{f()}catch(e){if(!frameErr++){console.error(e);$('note').textContent='Display hiccup: '+(e&&e.message||e)}}};
+ run(()=>{if(ctx){
   lastLevel=level(N.an);
   $('mtA').style.height=level(N.aA)*100+'%';$('mtB').style.height=level(N.aB)*100+'%';$('mtD').style.height=level(N.aD)*100+'%';
   while(stepQ.length&&stepQ[0][1]<=ctx.currentTime)showStep(stepQ.shift()[0]);
   if(D.scratch&&now-D.last>45&&D.target!==0){D.target=0;dsend({set:{target:0}})}
   if(T.wait&&N.tsAn&&level(N.tsAn)>+$('tThr').value)recOnSound();
- }
- drawPlat(now);drawXY();drawEd();drawTape(now);dockUI();drawTW();trackMeters();requestAnimationFrame(frame);
+ }});
+ run(()=>drawPlat(now));run(drawXY);run(drawEd);run(()=>drawTape(now));run(dockUI);run(drawTW);run(trackMeters);
 }
 
 /* ---------- events ---------- */
@@ -1418,6 +1424,24 @@ function seqFit(){const s=$('seq');if(!s)return;const full=(s.clientWidth-90)/16
  if(full){delete s.dataset.half;b.hidden=true}else{if(s.dataset.half!=='1')s.dataset.half='0';b.hidden=false;b.textContent=s.dataset.half==='1'?'Steps 9–16':'Steps 1–8'}}
 $('seqHalf').onclick=()=>{const s=$('seq');s.dataset.half=s.dataset.half==='1'?'0':'1';seqFit()};
 
+
+/* ---------- screen edges: notch and home bar ---------- */
+/* Some in-app browsers (MIDIWeb Browser included) draw edge to edge but report no safe area,
+   so on a notched iPhone we fill in Apple's own inset sizes ourselves. */
+function safeEdges(){
+ const r=document.documentElement.style,pr=getComputedStyle($('safeProbe'));
+ const env=['paddingTop','paddingRight','paddingBottom','paddingLeft'].map(k=>parseFloat(pr[k])||0);
+ ['--st','--sr','--sb','--sl'].forEach(k=>r.removeProperty(k));
+ if(env.some(v=>v>0))return;
+ const ios=/iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1&&Math.min(screen.width,screen.height)<500);
+ const L=Math.max(screen.width,screen.height),Sh=Math.min(screen.width,screen.height);
+ if(!ios||L/Sh<2)return;                       // only iPhones with a notch or Dynamic Island
+ const island=L>=852,land=innerWidth>innerHeight;
+ if(land){const side=island?59:47;r.setProperty('--sl',side+'px');r.setProperty('--sr',side+'px');r.setProperty('--sb','21px')}
+ else{r.setProperty('--st',(island?59:47)+'px');r.setProperty('--sb','34px')}
+}
+safeEdges();addEventListener('resize',safeEdges);addEventListener('orientationchange',()=>setTimeout(()=>{safeEdges();refit()},300));
+
 /* ---------- boot ---------- */
 function start(d){
  try{merge(JSON.parse(localStorage.getItem('gmdeck.v1')||'null'))}catch(e){}
@@ -1431,7 +1455,7 @@ if(hot?.ready)hot.ready(start);else start(hot?.data??{});
 }
 </script>
 <style id="design">
-.top{padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}html{background:#090909}body{overscroll-behavior:none}
+.top{padding-top:var(--st);padding-left:var(--sl);padding-right:var(--sr)}html{background:#090909}body{overscroll-behavior:none}
 .tsel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:4px 0 16px}.tsel label{display:grid;gap:4px}.tsel select{width:100%}
 /* Design layer. Roles: gold = selected, primary, recording. Mint = live, playing, levels. Charcoal surfaces step up in five tones. */
 :root{--s0:#090909;--s1:#101010;--s2:#161616;--s3:#1e1e1e;--s4:#262626;--hair:rgba(236,230,214,.07);--hair2:rgba(212,171,76,.2);--ink:#ece6d6;--dim:#8e877a;--g1:#f2d58a;--g2:#d4ab4c;--g3:#9a742a;--m1:#b2f1df;--m2:#74d9c0;--m3:#2e9a80}
@@ -1501,11 +1525,11 @@ footer .muted button{min-height:40px;font-size:13px}
 @media(max-width:700px){
  .top .bar1{padding-block:10px 8px}.bar1 h1{font-size:21px}
  .pill{min-height:38px;padding:0 12px;font-size:13px}
- .tabs{padding:4px 4px calc(4px + env(safe-area-inset-bottom));gap:0}
+ .tabs{padding:4px 4px calc(4px + var(--sb));gap:0}
  .tabs .sec{display:none}.tabs .more{display:flex}
  .tabs button{flex:1 1 0;min-width:0;flex-direction:column;gap:3px;font-size:11px;min-height:56px;padding:6px 0 4px;justify-content:center}
  .tabs button[aria-current=true]::after{top:0;bottom:auto;left:32%;right:32%}
- .sheet{position:fixed;left:8px;right:8px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:6;background:var(--s2);border:1px solid var(--hair2);border-radius:18px;padding:8px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;box-shadow:0 18px 50px rgba(0,0,0,.65)}
+ .sheet{position:fixed;left:8px;right:8px;bottom:calc(70px + var(--sb));z-index:6;background:var(--s2);border:1px solid var(--hair2);border-radius:18px;padding:8px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;box-shadow:0 18px 50px rgba(0,0,0,.65)}
  .sheet[hidden]{display:none}
  .sheet button{flex-direction:column;gap:5px;font-size:12px;min-height:66px;justify-content:center;background:var(--s3);border-radius:12px}
  .panel{padding:14px;border-radius:18px}
@@ -1518,7 +1542,7 @@ footer .muted button{min-height:40px;font-size:13px}
 }
 
 /* loop dock + FM-1 control */
-.dock{position:fixed;left:0;right:0;bottom:0;z-index:5;display:none;grid-template-columns:auto minmax(0,560px) auto;justify-content:center;gap:8px;align-items:center;padding:8px max(12px,calc((100% - 1240px)/2 + 16px)) calc(8px + env(safe-area-inset-bottom));background:rgba(9,9,9,.95);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--hair2)}
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:5;display:none;grid-template-columns:auto minmax(0,560px) auto;justify-content:center;gap:8px;align-items:center;padding:8px max(12px,calc((100% - 1240px)/2 + 16px)) calc(8px + var(--sb));background:rgba(9,9,9,.95);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--hair2)}
 .dock.above{padding-bottom:6px;padding-top:6px;border-top:1px solid var(--hair2);border-bottom:1px solid var(--hair)}
 body.ondock .dock{display:grid}
 .dk-pos{position:absolute;left:0;right:0;top:-1px;height:2px;pointer-events:none}.dk-pos b{display:block;height:100%;width:0;background:var(--m2);opacity:.8}
@@ -1577,7 +1601,7 @@ html,body{height:100%;overflow:hidden!important;overscroll-behavior:none}
 body{display:flex;flex-direction:column;height:100vh;height:100dvh;margin:0;padding:0!important}
 body>.top{order:0;flex:none;position:relative!important;top:auto!important}
 #tabs{order:1;flex:none;position:relative!important;inset:auto!important;overflow:hidden!important;flex-wrap:nowrap}
-#stage{order:2;flex:1 1 0;min-height:0;min-width:0;display:flex;flex-direction:column;padding:12px max(12px,calc((100% - 1240px)/2 + 16px));padding-left:max(12px,env(safe-area-inset-left),calc((100% - 1240px)/2 + 16px));padding-right:max(12px,env(safe-area-inset-right),calc((100% - 1240px)/2 + 16px))}
+#stage{order:2;flex:1 1 0;min-height:0;min-width:0;display:flex;flex-direction:column;padding:12px max(12px,calc((100% - 1240px)/2 + 16px));padding-left:max(12px,var(--sl),calc((100% - 1240px)/2 + 16px));padding-right:max(12px,var(--sr),calc((100% - 1240px)/2 + 16px))}
 #stage>section,#stage>main{display:contents!important}
 #stage .panel{display:none!important}
 #stage .panel.show{display:block!important;position:relative;flex:1 1 0;min-height:0;min-width:0;margin:0!important;padding:0!important;overflow:hidden}
@@ -1585,14 +1609,14 @@ body>.top{order:0;flex:none;position:relative!important;top:auto!important}
 .pin>*{flex:none;min-width:0}
 .pin .hd{margin:0}.hd span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pin .row{margin:0!important}
-.dock{order:3;position:relative!important;bottom:auto!important;left:auto!important;right:auto!important;flex:none;padding-left:max(12px,env(safe-area-inset-left),calc((100% - 1240px)/2 + 16px))!important;padding-right:max(12px,env(safe-area-inset-right),calc((100% - 1240px)/2 + 16px))!important}
+.dock{order:3;position:relative!important;bottom:auto!important;left:auto!important;right:auto!important;flex:none;padding-left:max(12px,var(--sl),calc((100% - 1240px)/2 + 16px))!important;padding-right:max(12px,var(--sr),calc((100% - 1240px)/2 + 16px))!important}
 #midiState{display:none!important}
 .top .tp{overflow:visible!important;flex-wrap:nowrap}
 #hMore{display:none;width:44px;padding:0;justify-content:center}#hMore svg{width:20px;height:20px;fill:currentColor;stroke:none}
 .htools{display:contents}
 @media (max-width:1099px){
  #hMore{display:inline-flex}
- .htools{display:none;position:fixed;z-index:40;right:max(8px,env(safe-area-inset-right));top:calc(var(--htop,60px) + 6px);width:min(360px,calc(100vw - 16px));background:var(--s2);border:1px solid var(--hair2);border-radius:16px;padding:10px;gap:8px;grid-template-columns:1fr 1fr;box-shadow:0 18px 50px rgba(0,0,0,.65)}
+ .htools{display:none;position:fixed;z-index:40;right:max(8px,var(--sr));top:calc(var(--htop,60px) + 6px);width:min(360px,calc(100vw - 16px));background:var(--s2);border:1px solid var(--hair2);border-radius:16px;padding:10px;gap:8px;grid-template-columns:1fr 1fr;box-shadow:0 18px 50px rgba(0,0,0,.65)}
  .htools.open{display:grid}
  .htools>*{width:100%;justify-content:center}
  .htools .mv,.htools #clearSaved{grid-column:1/-1}
@@ -1696,7 +1720,7 @@ body.tcompact #tabs .sec{display:none}body.tcompact #tabs .more{display:flex}
 /* messages and recordings */
 .toast{position:fixed;left:50%;top:calc(var(--htop,60px) + 8px);transform:translate(-50%,-6px);z-index:50;max-width:min(520px,calc(100vw - 24px));background:var(--s2);border:1px solid var(--hair2);border-radius:14px;padding:10px 14px;font-size:14px;line-height:1.4;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;box-shadow:0 14px 40px rgba(0,0,0,.6)}
 .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-.takesbox{position:fixed;z-index:45;right:max(12px,env(safe-area-inset-right));top:calc(var(--htop,60px) + 8px);width:min(400px,calc(100vw - 24px));background:var(--s2);border:1px solid var(--hair2);border-radius:16px;padding:10px 12px;display:grid;gap:8px;box-shadow:0 18px 50px rgba(0,0,0,.65)}
+.takesbox{position:fixed;z-index:45;right:max(12px,var(--sr));top:calc(var(--htop,60px) + 8px);width:min(400px,calc(100vw - 24px));background:var(--s2);border:1px solid var(--hair2);border-radius:16px;padding:10px 12px;display:grid;gap:8px;box-shadow:0 18px 50px rgba(0,0,0,.65)}
 .takesbox[hidden]{display:none}
 .tbh{display:flex;justify-content:space-between;align-items:center}.tbh b{color:var(--g1);font:600 15px Sora,Outfit,sans-serif}.tbh button{width:40px;padding:0;justify-content:center;font-size:20px}
 #takes{display:grid;gap:8px;margin:0}
@@ -1713,19 +1737,19 @@ body.tcompact #tabs .sec{display:none}body.tcompact #tabs .more{display:flex}
 /* phone, sideways: tabs become a rail on the left and the header one strip */
 @media (max-height:520px) and (orientation:landscape){
  body{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
- body>.top{grid-column:2;grid-row:1;display:flex;align-items:center;gap:6px;padding:5px 10px;padding-right:max(10px,env(safe-area-inset-right))}
+ body>.top{grid-column:2;grid-row:1;display:flex;align-items:center;gap:6px;padding:5px 10px;padding-right:max(10px,var(--sr))}
  .top .wrap{display:contents}
  .top h1{order:0;font-size:17px!important;margin-right:2px}.top h1 small{display:none}
  .top .bar2>*{order:1}
  #connect{order:2;margin-left:auto;min-width:0;max-width:170px;overflow:hidden}#inSel{display:none!important}#power{order:3;flex:none}
  #playL{display:none}#play{padding:0 12px}
  .top button,.top select,.top input[type=number]{min-height:38px}
- #tabs{grid-column:1;grid-row:1/4;flex-direction:column;justify-content:center;gap:2px;padding:6px 4px;padding-left:max(4px,env(safe-area-inset-left));border:0!important;border-right:1px solid var(--hair)!important}
+ #tabs{grid-column:1;grid-row:1/4;flex-direction:column;justify-content:center;gap:2px;padding:6px 4px;padding-left:max(4px,var(--sl));border:0!important;border-right:1px solid var(--hair)!important}
  #tabs .sec{display:none!important}#tabs .more{display:flex!important}
  #tabs button{flex:none!important;flex-direction:column;gap:2px;width:62px;min-width:0;min-height:46px;font-size:10px;padding:4px 0;justify-content:center}
  #tabs button[aria-current=true]::after{left:auto;right:-5px;top:25%;bottom:25%;width:2px;height:auto}
- #stage{grid-column:2;grid-row:2;padding:4px 8px;padding-right:max(8px,env(safe-area-inset-right))}
- .dock{grid-column:2;grid-row:3;padding-top:5px!important;padding-bottom:max(5px,env(safe-area-inset-bottom))!important;padding-left:8px!important}
+ #stage{grid-column:2;grid-row:2;padding:4px 8px;padding-right:max(8px,var(--sr))}
+ .dock{grid-column:2;grid-row:3;padding-top:5px!important;padding-bottom:max(5px,var(--sb))!important;padding-left:8px!important}
  .dk-tr button,#dRec,#dUndo{min-height:38px}
  .pin{padding:10px;gap:6px}
  .pin>.hd{display:none}
@@ -1766,6 +1790,13 @@ body.tcompact #tabs .sec{display:none}body.tcompact #tabs .more{display:flex}
 
 @media (max-width:700px){.panel[data-tab=fx] .hd span,.panel[data-tab=sampler] .hd span{display:none}}
 #trk #trList button b{margin-right:4px}
+
+@media (max-height:520px) and (orientation:landscape){
+ .top h1{flex:none!important;min-width:max-content}
+ .top .bpm>span{display:none}
+ #connect{flex:0 1 auto;max-width:150px}
+ body:not(.ondock) #stage{padding-bottom:max(4px,var(--sb))}
+}
 </style>
 </body>
 </html>
