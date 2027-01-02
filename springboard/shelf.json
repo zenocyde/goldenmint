@@ -12,13 +12,13 @@
   {
    "key": "flotilla",
    "name": "Flotilla",
-   "version": "1.0.4.3",
+   "version": "1.0.4.4",
    "product": "FM-1_973",
-   "sha": "52e11b386416a8401815705258dff2c7aa3bdb1c20b80379006e9ef8af587bd7",
+   "sha": "270b9cf2e758c244e7ed32f0bdb28bbf8f96340cb26fe1953c1a68cf99fa066e",
    "size": 494943,
    "date": "2027-01-02",
-   "notes": "Test version: no scene wipes across the news.",
-   "file": "flotilla-1.0.4.3.locked"
+   "notes": "Test version: wipes only between scenes, clean cuts within them, a clearer tunnel, new news lines.",
+   "file": "flotilla-1.0.4.4.locked"
   },
   {
    "key": "evenmist",
